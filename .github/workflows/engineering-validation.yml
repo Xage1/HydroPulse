@@ -27,7 +27,7 @@ jobs:
       - name: Regression tests
         run: dotnet test HydroPulse.sln -c Release --no-build --logger "trx" --results-directory "${{ github.workspace }}/TestResults"
       - name: Dependency vulnerability inventory
-        run: dotnet list HydroPulse.sln package --vulnerable --include-transitive --no-restore
+        run: dotnet list HydroPulse.sln package --vulnerable --include-transitive
       - name: Test evidence
         if: always()
         uses: actions/upload-artifact@v4
