@@ -556,6 +556,7 @@ function buildCards() {
   makeCard('modes', 'What each operating mode costs');
   makeCard('sweep', 'Sizing: how much renewable capacity?');
   makeCard('mix', 'Solar and wind split');
+  makeCard('firm', 'Firm supply and hydrogen storage');
   makeCard('duration', 'Power duration curve');
   makeCard('tornado', 'What moves the cost');
 }
@@ -707,6 +708,43 @@ function renderMix() {
     mix.map(p => [pct(p.pvShare), pct(1 - p.pvShare), money(p.lcohUsdPerKg), p.bestRatio != null ? num(p.bestRatio, 1) + '×' : 'n/a', pct(p.electrolyzerCapacityFactor), num(p.hydrogenTonnes, 0)]));
   c.foot.textContent = 'The left edge is wind only and the right edge is solar only. All the other scenario charts use the best split shown here. ' +
     'Solar and wind peak at different times of day, so a blend can keep the electrolyzer running longer for the same installed capacity.';
+}
+
+function renderFirm() {
+  const s = cur(), c = cards.firm, f = s.firm;
+  c.el.style.display = f ? '' : 'none';
+  if (!f) return;
+  c.sub.textContent = `A constant ${num(f.demandKgPerHour, 0)} kg/h must be delivered (${pct(f.demandFractionOfRated)} of the electrolyzer's rated output) ` +
+    `with at least ${pct(f.reliabilityTarget)} reliability. Each point is the cheapest renewable size that meets this for that tank size.`;
+  legend(c.lg, [{ name: 'LCOH per kg delivered', color: C.re, kind: 'line' }]);
+  const pts = f.points, ok = pts.filter(p => p.lcohUsdPerKg != null), maxH = Math.max(...pts.map(p => p.storageHours));
+  table(c.tbl, ['Tank (hours of demand)', 'Tank (kg)', `LCOH ${FX.code}/kg delivered`, 'Cheapest renewable size', 'Reliability', 'Delivered t/yr'],
+    pts.map(p => [num(p.storageHours, 0) + ' h', num(p.storageKg, 0), p.lcohUsdPerKg != null ? money(p.lcohUsdPerKg) : 'target not met',
+      p.bestRatio != null ? num(p.bestRatio, 1) + '×' : 'n/a', pct(p.reliability), p.lcohUsdPerKg != null ? num(p.deliveredTonnes, 0) : 'n/a']));
+  if (!ok.length) {
+    c.plot.textContent = `No tank up to ${num(maxH, 0)} hours reaches ${pct(f.reliabilityTarget)} reliability in this scenario (best reached ${num(Math.max(...pts.map(p => p.reliability)) * 100, 1)}%). ` +
+      'A larger tank, a bigger renewable plant or a grid connection would be needed.';
+    c.foot.textContent = '';
+    return;
+  }
+  const lo = Math.min(...ok.map(p => p.lcohUsdPerKg)), hi = Math.max(...ok.map(p => p.lcohUsdPerKg)), bi = ok.findIndex(p => p.lcohUsdPerKg === lo);
+  const R = FX.rate, pad = Math.max(hi - lo, lo * 0.05), sc = niceScale(Math.max(0, (lo - pad * .15) * R), (hi + pad * .1) * R, 4);
+  panelChart(c.plot, {
+    aria: 'Levelized cost per delivered kilogram against hydrogen tank size',
+    xs: ok.map(p => p.storageHours), x0: 0, x1: maxH, ml: Math.max(50, axisMoney(sc.max).length * 6.6 + 14), markers: true,
+    xTicks: [0, 24, 48, 72, 120, 168].filter(x => x <= maxH).map(x => ({ x, label: x + ' h' })),
+    panels: [{ title: `LCOH (${FX.code} per kg delivered) against tank size`, h: 200, yMin: sc.min, yMax: sc.max, yFmt: v => axisMoney(v), series: [{ name: 'LCOH per kg delivered', color: C.re, vals: ok.map(p => p.lcohUsdPerKg * R) }] }],
+    highlight: { i: bi, text: `Best ${num(ok[bi].storageHours, 0)} h tank · ${money(ok[bi].lcohUsdPerKg)}` },
+    tipTitle: i => `${num(ok[i].storageHours, 0)} hours of storage (${num(ok[i].storageKg, 0)} kg)`,
+    tipRows: i => [
+      { color: C.re, value: money(ok[i].lcohUsdPerKg), label: 'LCOH per kg delivered' },
+      { color: null, value: num(ok[i].bestRatio, 1) + '× electrolyzer rating', label: 'Cheapest renewable size' },
+      { color: null, value: pct(ok[i].reliability), label: 'Delivery reliability' },
+      { color: null, value: num(ok[i].deliveredTonnes, 0) + ' t/yr', label: 'Hydrogen delivered' }]
+  });
+  const free = s.result.finance.lcohUsdPerKg;
+  c.foot.textContent = (free != null ? `Without a delivery requirement the same scenario costs ${money(free)} per kg. ` : '') +
+    `Tank cost is a placeholder of ${money(f.storageCapexUsdPerKg)} per kg of capacity. Tank sizes that miss the reliability target are listed in the table only.`;
 }
 
 function renderDuration() {
@@ -1122,11 +1160,11 @@ function initCurrency() {
   else setCurrency(v, v === 'USD' ? 1 : (FXD ? FXD.rates[v] : 1));
   renderFxNote();
 }
-function redrawCharts() { if (state.view === 'live') { renderLive(true); return; } renderWeek(); renderMonthly(); renderModes(); renderSweep(); renderMix(); renderDuration(); renderTornado(); }
+function redrawCharts() { if (state.view === 'live') { renderLive(true); return; } renderWeek(); renderMonthly(); renderModes(); renderSweep(); renderMix(); renderFirm(); renderDuration(); renderTornado(); }
 
 function renderAll() {
   if (state.view === 'live') { renderLive(true); return; }
-  renderFilters(); renderSummary(); renderAssumptions(); renderWeek(); renderMonthly(); renderModes(); renderSweep(); renderDuration(); renderTornado();
+  renderFilters(); renderSummary(); renderAssumptions(); renderWeek(); renderMonthly(); renderModes(); renderSweep(); renderMix(); renderFirm(); renderDuration(); renderTornado();
 }
 
 // ---------- theme ----------

@@ -96,6 +96,24 @@ public sealed record CompressionParameters
     public int Stages { get; init; } = 3;
 }
 
+/// <summary>
+/// Optional firm delivery requirement and hydrogen buffer tank. When <see cref="FirmDemandKgPerHour"/> is null the
+/// plant simply produces whatever the renewable resource allows (the default). When set, the offtaker needs that
+/// constant flow: the tank fills when the electrolyzer out-produces demand and empties when it does not, production is
+/// turned down in proportion when the tank is full, and LCOH is quoted per kilogram actually DELIVERED.
+/// Each project year starts with the tank at <see cref="InitialInventoryFraction"/> (weather repeats yearly).
+/// </summary>
+public sealed record SupplyParameters
+{
+    public double? FirmDemandKgPerHour { get; init; } = null;
+    public double StorageCapacityKg { get; init; } = 0.0;
+
+    /// <summary>PLACEHOLDER installed cost of compressed storage, USD per kg of capacity. Replace with a quote.</summary>
+    public double StorageCapexUsdPerKg { get; init; } = 600.0;
+
+    public double InitialInventoryFraction { get; init; } = 0.0;
+}
+
 public sealed record ScenarioConfig
 {
     public string Name { get; init; } = "Scenario";
@@ -107,4 +125,5 @@ public sealed record ScenarioConfig
     public CompressionParameters Compression { get; init; } = new();
     public GridParameters Grid { get; init; } = new();
     public FinancialParameters Finance { get; init; } = new();
+    public SupplyParameters Supply { get; init; } = new();
 }

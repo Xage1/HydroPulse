@@ -32,7 +32,8 @@ public sealed record LcohBreakdown(
     double FixedOpex,
     double Water,
     double GridElectricity,
-    double StackReplacement);
+    double StackReplacement,
+    double Storage = 0.0);
 
 public sealed record FinancialSummary(
     double? LcohUsdPerKg,
@@ -56,6 +57,17 @@ public sealed record HourlySeries(
     double[] HydrogenKgPerHour,
     double[] GridImportKw);
 
+/// <summary>Firm-supply results for year one (only present when a firm demand is configured).</summary>
+public sealed record SupplySummary(
+    double FirmDemandKgPerHour,
+    double StorageCapacityKg,
+    double DeliveredTonnes,
+    double UnservedTonnes,
+    double Reliability,
+    double StorageCapexUsd,
+    double TankFullCurtailedMwh,
+    double UnservedHours);
+
 public sealed record ScenarioResult(
     string Name,
     string Site,
@@ -65,4 +77,5 @@ public sealed record ScenarioResult(
     AnnualSummary Year1,
     FinancialSummary Finance,
     IReadOnlyList<MonthlySummary> Monthly,
-    HourlySeries Hourly);
+    HourlySeries Hourly,
+    SupplySummary? Supply = null);

@@ -5,7 +5,8 @@ public sealed record SweepPoint(
     double? LcohUsdPerKg,
     double ElectrolyzerCapacityFactor,
     double SurplusShare,
-    double HydrogenTonnes);
+    double HydrogenTonnes,
+    double SupplyReliability = 1.0);
 
 public sealed record SensitivityBar(
     string Parameter,
@@ -21,6 +22,18 @@ public sealed record MixPoint(
     double? LcohUsdPerKg,
     double ElectrolyzerCapacityFactor,
     double HydrogenTonnes);
+
+/// <summary>
+/// One tank size under a firm delivery requirement: the cheapest renewable size that still meets the reliability
+/// target, or (when none does) the best reliability any size reached.
+/// </summary>
+public sealed record StoragePoint(
+    double StorageHours,
+    double StorageKg,
+    double? BestRatio,
+    double? LcohUsdPerKg,
+    double Reliability,
+    double DeliveredTonnes);
 
 public static class ScenarioAnalysis
 {
@@ -52,7 +65,8 @@ public static class ScenarioAnalysis
                 r.Finance.LcohUsdPerKg,
                 r.Year1.ElectrolyzerCapacityFactor,
                 re > 0 ? surplus / re : 0.0,
-                r.Year1.HydrogenTonnes));
+                r.Year1.HydrogenTonnes,
+                r.Supply?.Reliability ?? 1.0));
         }
         return points;
     }
@@ -84,6 +98,48 @@ public static class ScenarioAnalysis
         }
         return points;
     }
+
+    /// <summary>
+    /// Firm-supply study. For every tank size (expressed in hours of the firm demand) the ratio sweep runs and the
+    /// cheapest size whose delivery reliability reaches <paramref name="minReliability"/> is kept. LCOH is per kg delivered.
+    /// </summary>
+    public static IReadOnlyList<StoragePoint> SweepStorage(
+        ScenarioConfig cfg, WeatherSeries weather, double demandKgPerHour,
+        IEnumerable<double> storageHours, IReadOnlyList<double> ratios, double minReliability)
+    {
+        if (demandKgPerHour <= 0) throw new ArgumentOutOfRangeException(nameof(demandKgPerHour), "Demand must be positive.");
+        var points = new List<StoragePoint>();
+        foreach (double hours in storageHours)
+        {
+            if (hours < 0) throw new ArgumentOutOfRangeException(nameof(storageHours), "Storage hours cannot be negative.");
+            double kg = hours * demandKgPerHour;
+            var withTank = cfg with
+            {
+                Supply = cfg.Supply with { FirmDemandKgPerHour = demandKgPerHour, StorageCapacityKg = kg }
+            };
+
+            var runs = ratios.Select(r => (Ratio: r, Result: ScenarioRunner.Run(ScaleRenewables(withTank, r), weather))).ToList();
+            var feasible = runs
+                .Where(x => x.Result.Finance.LcohUsdPerKg.HasValue && x.Result.Supply!.Reliability >= minReliability)
+                .OrderBy(x => x.Result.Finance.LcohUsdPerKg!.Value)
+                .ToList();
+
+            if (feasible.Count > 0)
+            {
+                var b = feasible[0];
+                points.Add(new StoragePoint(hours, kg, b.Ratio, b.Result.Finance.LcohUsdPerKg, b.Result.Supply!.Reliability, b.Result.Supply.DeliveredTonnes));
+            }
+            else
+            {
+                points.Add(new StoragePoint(hours, kg, null, null, runs.Max(x => x.Result.Supply!.Reliability), 0.0));
+            }
+        }
+        return points;
+    }
+
+    /// <summary>The tank size with the lowest LCOH among those that met the reliability target, or null.</summary>
+    public static StoragePoint? BestStorage(IReadOnlyList<StoragePoint> storage) =>
+        storage.Where(p => p.LcohUsdPerKg.HasValue).OrderBy(p => p.LcohUsdPerKg!.Value).FirstOrDefault();
 
     /// <summary>The PV share with the lowest LCOH, or null if no split produced hydrogen.</summary>
     public static double? BestPvShare(IReadOnlyList<MixPoint> mix) =>

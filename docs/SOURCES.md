@@ -38,6 +38,8 @@ Every cost and technical input in `ScenarioConfig.cs` started as a placeholder. 
 | Minimum load | 10% | Manufacturer datasheet. |
 | Water use | 9.5 L/kg | Stoichiometric minimum is about 9 L/kg; the extra covers purification losses. Cite a source. |
 | Water price | $2/m3 | Local utility tariff at the site. |
+| Hydrogen storage cost | $600/kg of tank capacity | Quote or a cited range for compressed storage at the plant pressure. |
+| Firm demand and reliability target | 30% of rated output, 95% | The offtaker's contract (flow, allowed shortfall, penalties). |
 | Wheeling charge | $0.02/kWh | Kenyan wheeling or use-of-system tariff, if one applies. |
 | Turbine power curve and losses | Generic, 15% | Turbine-specific curve; site wake and availability losses. |
 | PV efficiency factor and temperature coefficient | 0.86, -0.35%/C | Module datasheet. |

@@ -41,8 +41,13 @@ public static class ScenarioRunner
 
         double capexEl = cfg.Electrolyzer.RatedPowerKw * fin.ElectrolyzerCapexUsdPerKw;
         double capexRe = cfg.Pv.CapacityKwp * fin.PvCapexUsdPerKwp + cfg.Wind.CapacityKw * fin.WindCapexUsdPerKw;
-        double capexOther = fin.OtherCapexFraction * (capexEl + capexRe);
-        double totalCapex = capexEl + capexRe + capexOther;
+        if (cfg.Supply.FirmDemandKgPerHour is <= 0)
+            throw new ArgumentException("Firm demand must be positive when set.", nameof(cfg));
+        double capexStorage = cfg.Supply.FirmDemandKgPerHour is null
+            ? 0.0
+            : Math.Max(0.0, cfg.Supply.StorageCapacityKg) * cfg.Supply.StorageCapexUsdPerKg;
+        double capexOther = fin.OtherCapexFraction * (capexEl + capexRe + capexStorage);
+        double totalCapex = capexEl + capexRe + capexStorage + capexOther;
 
         var yearly = new List<YearlyProjection>();
         double dFixedOpex = 0, dWater = 0, dGrid = 0, dRepl = 0;
@@ -68,8 +73,8 @@ public static class ScenarioRunner
             double fixedOpex = fin.OpexFractionOfCapexPerYear * totalCapex;
             double waterCost = yr.WaterLiters / 1000.0 * fin.WaterCostUsdPerM3;
 
-            yearly.Add(new YearlyProjection(fixedOpex + waterCost, yr.GridCostUsd, replacement, yr.HydrogenKg));
-            lifetimeH2Kg += yr.HydrogenKg;
+            yearly.Add(new YearlyProjection(fixedOpex + waterCost, yr.GridCostUsd, replacement, yr.DeliveredKg));
+            lifetimeH2Kg += yr.DeliveredKg;
 
             double factor = Math.Pow(1.0 + fin.DiscountRate, year);
             dFixedOpex += fixedOpex / factor;
@@ -92,7 +97,8 @@ public static class ScenarioRunner
                 FixedOpex: dFixedOpex / d,
                 Water: dWater / d,
                 GridElectricity: dGrid / d,
-                StackReplacement: dRepl / d);
+                StackReplacement: dRepl / d,
+                Storage: capexStorage / d);
         }
         catch (InvalidOperationException)
         {
@@ -132,6 +138,18 @@ public static class ScenarioRunner
             SurplusMwh: y1.MonthSurplusKwh[m] / 1000.0,
             HydrogenTonnes: y1.MonthH2Kg[m] / 1000.0)).ToList();
 
+        SupplySummary? supply = cfg.Supply.FirmDemandKgPerHour is { } firmDemand
+            ? new SupplySummary(
+                FirmDemandKgPerHour: firmDemand,
+                StorageCapacityKg: Math.Max(0.0, cfg.Supply.StorageCapacityKg),
+                DeliveredTonnes: y1.DeliveredKg / 1000.0,
+                UnservedTonnes: Math.Max(0.0, y1.DemandKg - y1.DeliveredKg) / 1000.0,
+                Reliability: SafeDiv(y1.DeliveredKg, y1.DemandKg),
+                StorageCapexUsd: capexStorage,
+                TankFullCurtailedMwh: y1.TankFullCurtailedKwh / 1000.0,
+                UnservedHours: y1.UnservedHours)
+            : null;
+
         return new ScenarioResult(
             Name: cfg.Name,
             Site: weather.Name,
@@ -141,7 +159,8 @@ public static class ScenarioRunner
             Year1: annual,
             Finance: new FinancialSummary(lcoh, breakdown, totalCapex, lifetimeH2Kg / 1000.0, replacements),
             Monthly: monthly,
-            Hourly: new HourlySeries(y1.SeriesRenewable!, y1.SeriesConsumed!, y1.SeriesH2!, y1.SeriesImport!));
+            Hourly: new HourlySeries(y1.SeriesRenewable!, y1.SeriesConsumed!, y1.SeriesH2!, y1.SeriesImport!),
+            Supply: supply);
     }
 
     private static YearResult SimulateYear(
@@ -160,6 +179,9 @@ public static class ScenarioRunner
         }
 
         bool gridConnected = cfg.Mode == OperatingMode.GridConnected;
+        double? firmDemand = cfg.Supply.FirmDemandKgPerHour;
+        double tankCapacity = Math.Max(0.0, cfg.Supply.StorageCapacityKg);
+        double inventory = tankCapacity * Math.Clamp(cfg.Supply.InitialInventoryFraction, 0.0, 1.0);
         double monthPeakImportKw = 0.0;
         double bank = 0.0;
         int prevMonth = weather.Samples[0].TimestampUtc.Month;
@@ -194,6 +216,31 @@ public static class ScenarioRunner
             }
 
             var d = PlantDispatch.Run(model, allowed, opHours, ec);
+
+            if (firmDemand is { } demand)
+            {
+                // Production beyond what the offtaker takes plus the free tank space cannot be stored: turn the plant down
+                // in proportion (a simplification: it ignores the electrolyzer minimum load for this partial turn-down).
+                double maxProduction = demand + Math.Max(0.0, tankCapacity - inventory);
+                if (d.H2KgPerHour > maxProduction)
+                {
+                    double keep = maxProduction / d.H2KgPerHour;
+                    yr.TankFullCurtailedKwh += (d.StackKw + d.CompressionKw) * (1.0 - keep);
+                    d = new DispatchResult(d.StackKw * keep, d.H2KgPerHour * keep, d.WaterLitersPerHour * keep, d.CompressionKw * keep, d.Mode);
+                }
+
+                inventory += d.H2KgPerHour;
+                double delivered = Math.Min(demand, inventory);
+                inventory -= delivered;
+                yr.DeliveredKg += delivered;
+                yr.DemandKg += demand;
+                if (delivered < demand - 1e-9) yr.UnservedHours += 1.0;
+            }
+            else
+            {
+                yr.DeliveredKg += d.H2KgPerHour;
+            }
+
             double c = d.StackKw + d.CompressionKw;
 
             double import = 0.0;
@@ -281,6 +328,7 @@ public static class ScenarioRunner
         public double HydrogenKg, WaterLiters, StackKwh, CompressionKwh, RenewableKwh;
         public double ImportKwh, ExportKwh, CurtailedKwh, GridCostUsd, MatchedHourlyKwh;
         public double RunHours, StandbyHours;
+        public double DeliveredKg, DemandKg, TankFullCurtailedKwh, UnservedHours;
         public readonly double[] MonthRenewableKwh = new double[12];
         public readonly double[] MonthConsumedKwh = new double[12];
         public readonly double[] MonthImportKwh = new double[12];

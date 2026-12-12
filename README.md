@@ -118,7 +118,7 @@ HydroPulse/
 │     ├─ Hubs/TelemetryHub          SignalR hub at /hubs/telemetry
 │     ├─ Workers/                   H2TelemetrySimulationWorker, ReplaySetup
 │     └─ wwwroot/                   Generated dashboard + SignalR client (git-ignored)
-├─ tests/HydroPulse.Domain.Tests/   94 xUnit tests
+├─ tests/HydroPulse.Domain.Tests/   103 xUnit tests
 ├─ tools/HydroPulse.ScenarioRunner/ Console tool that runs all scenarios and builds the dashboard
 │  ├─ Program.cs, FxRates.cs, LiveAssets.cs
 │  └─ dashboard.template.html       Vanilla JS + SVG dashboard source
@@ -156,7 +156,7 @@ cd F:\devops\HydroPulse
 
 # 1. Build and test
 dotnet build
-dotnet test                      # expect 94 passing
+dotnet test                      # expect 103 passing
 
 # 2. Generate results and the dashboard
 dotnet run --project tools\HydroPulse.ScenarioRunner
@@ -264,6 +264,10 @@ All values below are **placeholders** and must be replaced with cited or custome
 | | Off-peak tariff (optional) | none (flat tariff); off-peak hours 22:00-06:00 local, UTC+3 |
 | | Demand charge (optional) | $0 per kVA per month, power factor 0.95 |
 | Compression | Pressure | 30 to 350 bar, 3 stages |
+| Firm supply (optional) | Firm demand | none (plant sells what it makes) |
+| | Tank size | 0 kg |
+| | Tank cost | $600 / kg of capacity (placeholder) |
+| | Starting tank level each year | 0% |
 | Electrolyzer | Rated specific energy | 50 kWh/kg |
 | | Minimum load | 10% |
 | | Water | 9.5 L/kg |
@@ -442,6 +446,7 @@ Year 1 is simulated hourly from weather. Later years apply PV degradation and st
 
 ### Sizing sweep and sensitivity
 
+- **Firm supply and storage.** By default the plant sells whatever it makes. If the offtaker needs a constant flow, `SupplyParameters` sets a firm demand (kg/h) and a hydrogen tank. The tank fills when the electrolyzer out-produces demand and empties when it does not. When the tank is full the plant turns down in proportion. LCOH is then per kilogram **delivered**, and a reliability figure (delivered divided by demanded) is reported. The firm-supply study sweeps tank sizes (0 to 168 hours of demand) and renewable sizes and keeps, for each tank size, the cheapest plant that meets a reliability target (95% by default). The dashboard shows it in the *Firm supply and hydrogen storage* card. The demo demand is 30% of the electrolyzer's rated output.
 - **Solar/wind split.** For sites with both sources, `OptimizeMix` tries solar shares from 0% to 100% in 10% steps, finds the cheapest capacity ratio for each (0.25x steps to 4x, then 0.5x steps to 8x), and keeps the cheapest split. The scenario then sizes around that split. The dashboard shows the whole curve in the *Solar and wind split* card.
 - **Sweep.** `ScaleRenewables` scales PV and wind together, keeping their mix, so that renewable capacity = ratio x electrolyzer rating. Ratios 0.5 to 4.0 in steps of 0.25, then 4.5 to 8.0 in steps of 0.5.
 - **Tornado.** Each key assumption is moved low and high, one at a time, and the LCOH change is recorded.
@@ -532,7 +537,7 @@ The SignalR browser client is saved locally at `wwwroot/lib/signalr.min.js` (Mic
 dotnet test
 ```
 
-94 xUnit tests in `tests/HydroPulse.Domain.Tests`:
+103 xUnit tests in `tests/HydroPulse.Domain.Tests`:
 
 | Suite | Covers |
 |---|---|
@@ -543,6 +548,7 @@ dotnet test
 | `PlantDispatchTests` | Saturation, part-load, standby, compression parasitic load |
 | `GridTariffTests` | Off-peak window, hour-by-hour import gating, demand charge |
 | `MixOptimizerTests` | Solar/wind split search: end points, best share, validation |
+| `FirmSupplyTests` | Firm delivery, tank filling and turn-down, reliability, storage cost, storage sweep |
 | `MeasuredWeatherTests` | Measured CSV import, height conversion, gap and column validation, wind scaling |
 
 The scenario runner's printed table is also a regression check: refactors should leave it unchanged.
@@ -592,11 +598,12 @@ Notes:
 5. **PV uses horizontal irradiance** with no tilt, tracking, shading or inverter clipping model.
 6. **Wind** uses a generic power curve, not a turbine-specific one.
 7. **Hybrid mix** is optimised in 10% steps of solar share (0-100%), searching the same capacity-ratio grid as the sizing sweep at each step. The search is coarse, assumes both sources share one site's weather, and ignores land, grid-connection and per-source cost differences beyond the capex inputs.
-8. **Compression** uses an ideal-gas model; real-gas effects above ~350 bar are ignored. Storage and dispensing are not modelled.
-9. **Grid carbon intensity is not modelled.** "No matching" hydrogen is cheaper but not certified green.
-10. **Hourly dispatch** in scenarios. Sub-hourly ramping, start-up times and transient effects are not modelled.
-11. **Simulated-time axis is estimated** from the replay speed and the newest clock message. If the API restarts inside the visible window, older points can be mislabelled until they scroll out.
-12. **Currency** conversion is display-only and uses a single spot rate, with no inflation or forward FX.
+8. **Storage** is a single tank at the compressor outlet pressure with a placeholder cost and no losses, leakage, boil-off or separate tank compressor. When the tank is full the plant turns down proportionally and ignores the electrolyzer minimum load for that partial turn-down. Each year starts with an empty tank and the weather repeats, so the first hours of every year are conservative. Firm demand is one constant flow, not a delivery schedule. A battery is not modelled.
+9. **Compression** uses an ideal-gas model; real-gas effects above ~350 bar are ignored. Storage and dispensing are not modelled.
+10. **Grid carbon intensity is not modelled.** "No matching" hydrogen is cheaper but not certified green.
+11. **Hourly dispatch** in scenarios. Sub-hourly ramping, start-up times and transient effects are not modelled.
+12. **Simulated-time axis is estimated** from the replay speed and the newest clock message. If the API restarts inside the visible window, older points can be mislabelled until they scroll out.
+13. **Currency** conversion is display-only and uses a single spot rate, with no inflation or forward FX.
 
 ---
 
@@ -615,6 +622,7 @@ Notes:
 
 - Buyer weather import via a browser upload (the file-based `data/sites.json` import exists).
 - Grid carbon-intensity model and certificate-aware modes.
+- Battery storage and a delivery schedule for firm supply (hourly or seasonal offtake profiles).
 - Finish the cited input table ([`docs/SOURCES.md`](docs/SOURCES.md)): stack life, replacement cost, opex and the other placeholders still need sources.
 - Tariff structure with demand charge and time-of-use price.
 - Real plant adapter (OPC UA or MQTT) replacing the simulator behind `Telemetry:Source`.
