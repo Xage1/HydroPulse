@@ -118,7 +118,7 @@ HydroPulse/
 │     ├─ Hubs/TelemetryHub          SignalR hub at /hubs/telemetry
 │     ├─ Workers/                   H2TelemetrySimulationWorker, ReplaySetup
 │     └─ wwwroot/                   Generated dashboard + SignalR client (git-ignored)
-├─ tests/HydroPulse.Domain.Tests/   103 xUnit tests
+├─ tests/HydroPulse.Domain.Tests/   111 xUnit tests
 ├─ tools/HydroPulse.ScenarioRunner/ Console tool that runs all scenarios and builds the dashboard
 │  ├─ Program.cs, FxRates.cs, LiveAssets.cs
 │  └─ dashboard.template.html       Vanilla JS + SVG dashboard source
@@ -156,7 +156,7 @@ cd F:\devops\HydroPulse
 
 # 1. Build and test
 dotnet build
-dotnet test                      # expect 103 passing
+dotnet test                      # expect 111 passing
 
 # 2. Generate results and the dashboard
 dotnet run --project tools\HydroPulse.ScenarioRunner
@@ -537,7 +537,7 @@ The SignalR browser client is saved locally at `wwwroot/lib/signalr.min.js` (Mic
 dotnet test
 ```
 
-103 xUnit tests in `tests/HydroPulse.Domain.Tests`:
+111 xUnit tests in `tests/HydroPulse.Domain.Tests`:
 
 | Suite | Covers |
 |---|---|
@@ -549,7 +549,10 @@ dotnet test
 | `GridTariffTests` | Off-peak window, hour-by-hour import gating, demand charge |
 | `MixOptimizerTests` | Solar/wind split search: end points, best share, validation |
 | `FirmSupplyTests` | Firm delivery, tank filling and turn-down, reliability, storage cost, storage sweep |
+| `EngineeringBalanceTests` | Energy conservation across four operating modes, with and without storage; inferred inventory bounds |
 | `MeasuredWeatherTests` | Measured CSV import, height conversion, gap and column validation, wind scaling |
+
+Verified baseline: [CI run 49072841197](https://github.com/Xage1/HydroPulse/actions/runs/49072841197) at commit `ca89aa2` passed 111 tests. These are software regression checks, not physical plant validation or certification.
 
 The scenario runner's printed table is also a regression check: refactors should leave it unchanged.
 
