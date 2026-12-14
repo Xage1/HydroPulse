@@ -20,8 +20,17 @@ jobs:
           global-json-file: global.json
       - name: SDK information
         run: dotnet --info
-      - name: Restore
-        run: dotnet restore HydroPulse.sln
+      - name: Restore and generate candidate dependency locks
+        run: dotnet restore HydroPulse.sln --use-lock-file
+      - name: Verify locked restore
+        run: dotnet restore HydroPulse.sln --locked-mode
+      - name: Candidate dependency lock evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lock-candidates
+          path: '**/packages.lock.json'
+          if-no-files-found: error
+          retention-days: 7
       - name: Release build
         run: dotnet build HydroPulse.sln -c Release --no-restore
       - name: Regression tests
