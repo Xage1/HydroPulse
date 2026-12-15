@@ -1,0 +1,31 @@
+name: NuGet lock regeneration
+on:
+  push:
+    branches: [engineering/hydropulse-lock-regeneration]
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Generate locks
+        run: dotnet restore HydroPulse.sln --use-lock-file --force-evaluate
+      - name: Verify six locks
+        run: test "$(find src tools tests -name packages.lock.json | wc -l)" -eq 6
+      - name: Verify locked restore
+        run: dotnet restore HydroPulse.sln --locked-mode
+      - name: Test
+        run: dotnet test HydroPulse.sln --no-restore -c Release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regenerated-nuget-locks
+          path: |
+            src/**/packages.lock.json
+            tools/**/packages.lock.json
+            tests/**/packages.lock.json
+          if-no-files-found: error
