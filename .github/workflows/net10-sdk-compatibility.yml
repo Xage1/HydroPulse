@@ -1,0 +1,44 @@
+name: .NET 10 SDK compatibility
+on:
+  push:
+    branches: [engineering/hydropulse-net10]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdk-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.321
+            10.0.x
+      - name: Select installed stable .NET 10 SDK for this job only
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=$(dotnet --list-sdks | awk '$1 ~ /^10\.[0-9]+\.[0-9]+$/ {print $1}' | sort -V | tail -1)
+          test -n "$sdk"
+          printf '{"sdk":{"version":"%s","rollForward":"disable","allowPrerelease":false}}\n' "$sdk" > global.json
+          test "$(dotnet --version)" = "$sdk"
+          dotnet --info
+      - name: Restore existing locked dependencies
+        run: dotnet restore HydroPulse.sln --locked-mode
+      - name: Reject dependency drift
+        run: git diff --exit-code -- '**/packages.lock.json'
+      - name: Build baseline with new SDK
+        run: dotnet build HydroPulse.sln -c Release --no-restore
+      - name: Run baseline regression tests
+        run: dotnet test HydroPulse.sln -c Release --no-build --logger trx --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: net10-sdk-baseline-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 7
