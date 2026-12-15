@@ -50,7 +50,10 @@ jobs:
           PY
           dotnet restore HydroPulse.sln -p:RestoreLockedMode=false --force-evaluate
           test "$(git ls-files '**/packages.lock.json' | wc -l)" -eq 6
+          # Record exact generated files before locked restore and reject any drift.
+          git ls-files -z '**/packages.lock.json' | xargs -0 sha256sum > net10-locks.sha256
           dotnet restore HydroPulse.sln --locked-mode
+          sha256sum --check net10-locks.sha256
           dotnet build HydroPulse.sln -c Release --no-restore
           dotnet test HydroPulse.sln -c Release --no-build --logger trx --results-directory Net10TestResults
       - uses: actions/upload-artifact@v4
@@ -60,6 +63,11 @@ jobs:
           path: |
             **/packages.lock.json
             Net10TestResults/*.trx
+            net10-locks.sha256
+            global.json
+            src/**/*.csproj
+            tests/**/*.csproj
+            tools/**/*.csproj
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
