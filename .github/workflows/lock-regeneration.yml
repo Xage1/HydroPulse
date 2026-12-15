@@ -3,7 +3,7 @@ on:
   push:
     branches: [engineering/hydropulse-lock-regeneration]
 permissions:
-  contents: read
+  contents: write
 jobs:
   regenerate:
     runs-on: ubuntu-latest
@@ -20,6 +20,16 @@ jobs:
         run: dotnet restore HydroPulse.sln --locked-mode
       - name: Test
         run: dotnet test HydroPulse.sln --no-restore -c Release
+      - name: Commit verified locks on isolated branch
+        if: github.ref == 'refs/heads/engineering/hydropulse-lock-regeneration'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          find src tools tests -name packages.lock.json -print0 | xargs -0 git add -f --
+          if ! git diff --cached --quiet; then
+            git commit -m 'build: commit CI-generated NuGet locks after locked restore and tests'
+            git push origin HEAD:engineering/hydropulse-lock-regeneration
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
