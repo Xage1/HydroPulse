@@ -65,8 +65,26 @@ def main():
             raise SystemExit("Apply only on isolated migration branch")
         if git("status", "--porcelain"):
             raise SystemExit("Working tree must be clean")
-        for name, data in inputs.items():
-            Path(name).write_bytes(data)
+        originals = {name: Path(name).read_bytes() if Path(name).exists() else None
+                     for name in inputs}
+        attempted = []
+        try:
+            for name, data in inputs.items():
+                attempted.append(name)
+                Path(name).write_bytes(data)
+        except BaseException:
+            failures = []
+            for name in reversed(attempted):
+                try:
+                    if originals[name] is None:
+                        Path(name).unlink(missing_ok=True)
+                    else:
+                        Path(name).write_bytes(originals[name])
+                except OSError as error:
+                    failures.append(f"{name}: {error}")
+            if failures:
+                raise RuntimeError("Rollback incomplete: " + "; ".join(failures))
+            raise
         print("Imported 13 files; review diff and run locked restore before committing.")
 if __name__ == "__main__":
     main()
