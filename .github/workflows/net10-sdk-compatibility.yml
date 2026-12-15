@@ -35,6 +35,33 @@ jobs:
         run: dotnet build HydroPulse.sln -c Release --no-restore
       - name: Run baseline regression tests
         run: dotnet test HydroPulse.sln -c Release --no-build --logger trx --results-directory TestResults
+      - name: Retarget all six projects in disposable CI checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          projects = [p for root in ("src", "tests", "tools") for p in Path(root).rglob("*.csproj")]
+          assert len(projects) == 6, projects
+          for p in projects:
+              content = p.read_text()
+              assert content.count("<TargetFramework>net9.0</TargetFramework>") == 1, p
+              p.write_text(content.replace("<TargetFramework>net9.0</TargetFramework>", "<TargetFramework>net10.0</TargetFramework>"))
+          PY
+          dotnet restore HydroPulse.sln -p:RestoreLockedMode=false --force-evaluate
+          test "$(git ls-files '**/packages.lock.json' | wc -l)" -eq 6
+          dotnet restore HydroPulse.sln --locked-mode
+          dotnet build HydroPulse.sln -c Release --no-restore
+          dotnet test HydroPulse.sln -c Release --no-build --logger trx --results-directory Net10TestResults
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: net10-retargeted-locks-and-results
+          path: |
+            **/packages.lock.json
+            Net10TestResults/*.trx
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
