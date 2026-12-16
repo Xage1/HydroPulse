@@ -65,5 +65,28 @@ class ImportSafetyTests(unittest.TestCase):
                 os.chdir(previous)
 
 
+    def test_duplicate_manifest_entries_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                Path("HydroPulse.sln").touch()
+                for i in range(6):
+                    project = Path("src") / str(i) / "test.csproj"
+                    project.parent.mkdir(parents=True)
+                    project.write_text("<TargetFramework>net9.0</TargetFramework>")
+                with zipfile.ZipFile("artifact.zip", "w") as archive:
+                    archive.writestr("net10-locks.sha256",
+                                     "abc  src/0/packages.lock.json\n"
+                                     "abc  src/0/packages.lock.json\n")
+                with patch("sys.argv", ["importer", "artifact.zip", "--apply"]):
+                    with self.assertRaisesRegex(SystemExit, "Duplicate manifest entry"):
+                        migration.main()
+                self.assertFalse(Path("global.json").exists())
+                self.assertFalse(list(Path("src").rglob("packages.lock.json")))
+            finally:
+                os.chdir(previous)
+
+
 if __name__ == "__main__":
     unittest.main()
