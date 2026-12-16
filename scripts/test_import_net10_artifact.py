@@ -1,0 +1,44 @@
+"""Regression tests for the migration importer's refusal to modify unsafe inputs."""
+import importlib.util
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+spec = importlib.util.spec_from_file_location(
+    "migration", Path(__file__).with_name("import-net10-artifact.py"))
+migration = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(migration)
+
+
+class ImportSafetyTests(unittest.TestCase):
+    def test_duplicate_archive_entries_are_rejected_before_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                Path("HydroPulse.sln").touch()
+                projects = []
+                for i in range(6):
+                    project = Path("src") / str(i) / "test.csproj"
+                    project.parent.mkdir(parents=True)
+                    project.write_text("<TargetFramework>net9.0</TargetFramework>")
+                    projects.append(project)
+                original = [p.read_bytes() for p in projects]
+                with zipfile.ZipFile("artifact.zip", "w") as archive:
+                    archive.writestr("duplicate", "first")
+                    with self.assertWarns(UserWarning):
+                        archive.writestr("duplicate", "second")
+                with patch("sys.argv", ["importer", "artifact.zip", "--apply"]):
+                    with self.assertRaisesRegex(SystemExit, "Duplicate archive entries"):
+                        migration.main()
+                self.assertEqual(original, [p.read_bytes() for p in projects])
+                self.assertFalse(Path("global.json").exists())
+            finally:
+                os.chdir(previous)
+
+
+if __name__ == "__main__":
+    unittest.main()
