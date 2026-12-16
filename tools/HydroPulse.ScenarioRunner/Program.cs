@@ -126,7 +126,7 @@ double firmCompressionKwhPerKg = CompressionModel.EnergyKwhPerKg(
 double ratedKgPerHour = PlantDispatch.Run(new ElectrolyzerModel(electrolyzer), 1e9, 0.0, firmCompressionKwhPerKg).H2KgPerHour;
 
 Console.WriteLine();
-Console.WriteLine($"{"Scenario",-58} {"Ratio",5} {"LCOH $/kg",10} {"El. CF",7} {"RE CF",6} {"H2 t/yr",8} {"Sim.RE",7} {"Mon.RE",7}");
+Console.WriteLine($"{"Scenario",-58} {"Ratio",5} {"LCOH $/kg",10} {"El. CF",7} {"RE CF",6} {"H2 t/yr",8} {"Sim.RE",7} {"Mon.RE",7} {"CO2 kg/kg",9}");
 
 foreach (var site in sites)
 {
@@ -206,7 +206,7 @@ foreach (var site in sites)
         Console.WriteLine(
             $"{label,-58} {best,5:F2} {(result.Finance.LcohUsdPerKg?.ToString("F2") ?? "n/a"),10} " +
             $"{y.ElectrolyzerCapacityFactor,7:P0} {y.RenewableCapacityFactor,6:P0} {y.HydrogenTonnes,8:F0} " +
-            $"{y.SimultaneousRenewableShare,7:P0} {y.MonthlyMatchedShare,7:P0}{edge}" +
+            $"{y.SimultaneousRenewableShare,7:P0} {y.MonthlyMatchedShare,7:P0} {result.Carbon!.PhysicalKgCo2PerKgH2,9:F2}{edge}" +
             (bestPvShare is { } share ? $"  [PV {share:P0} / wind {1 - share:P0}]" : ""));
         Console.WriteLine(bestStorage is { } bs
             ? $"{"",-58}   firm at {FirmReliabilityTarget:P0}, electrolyzer sized {1 / chosen.Fraction:F2}x demand: tank {bs.StorageHours:F0} h, size {bs.BestRatio:F1}x, ${bs.LcohUsdPerKg:F2}/kg"

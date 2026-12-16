@@ -77,6 +77,15 @@ public sealed record GridParameters
 
     public double PowerFactor { get; init; } = 0.95;
 
+    /// <summary>
+    /// Emission factor of grid electricity in kg CO2e per kWh. PLACEHOLDER: not sourced. Replace with the buyer's grid factor
+    /// (for example a national or utility figure for the year of operation).
+    /// </summary>
+    public double EmissionFactorKgCo2PerKwh { get; init; } = 0.15;
+
+    /// <summary>Lifecycle emissions of the on-site solar and wind in kg CO2e per kWh. 0 by default (equipment emissions ignored).</summary>
+    public double OnsiteRenewableKgCo2PerKwh { get; init; } = 0.0;
+
     /// <summary>Energy price in force at the given UTC instant.</summary>
     public double TariffAt(DateTime utc)
     {

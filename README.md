@@ -118,7 +118,7 @@ HydroPulse/
 │     ├─ Hubs/TelemetryHub          SignalR hub at /hubs/telemetry
 │     ├─ Workers/                   H2TelemetrySimulationWorker, ReplaySetup
 │     └─ wwwroot/                   Generated dashboard + SignalR client (git-ignored)
-├─ tests/HydroPulse.Domain.Tests/   103 xUnit tests
+├─ tests/HydroPulse.Domain.Tests/   110 xUnit tests
 ├─ tools/HydroPulse.ScenarioRunner/ Console tool that runs all scenarios and builds the dashboard
 │  ├─ Program.cs, FxRates.cs, LiveAssets.cs
 │  └─ dashboard.template.html       Vanilla JS + SVG dashboard source
@@ -156,7 +156,7 @@ cd F:\devops\HydroPulse
 
 # 1. Build and test
 dotnet build
-dotnet test                      # expect 103 passing
+dotnet test                      # expect 110 passing
 
 # 2. Generate results and the dashboard
 dotnet run --project tools\HydroPulse.ScenarioRunner
@@ -537,7 +537,7 @@ The SignalR browser client is saved locally at `wwwroot/lib/signalr.min.js` (Mic
 dotnet test
 ```
 
-103 xUnit tests in `tests/HydroPulse.Domain.Tests`:
+110 xUnit tests in `tests/HydroPulse.Domain.Tests`:
 
 | Suite | Covers |
 |---|---|
@@ -548,6 +548,7 @@ dotnet test
 | `PlantDispatchTests` | Saturation, part-load, standby, compression parasitic load |
 | `GridTariffTests` | Off-peak window, hour-by-hour import gating, demand charge |
 | `MixOptimizerTests` | Solar/wind split search: end points, best share, validation |
+| `CarbonTests` | Emission accounting per mode, EU threshold arithmetic, linearity in the grid factor |
 | `FirmSupplyTests` | Firm delivery, tank filling and turn-down, reliability, storage cost, storage sweep |
 | `MeasuredWeatherTests` | Measured CSV import, height conversion, gap and column validation, wind scaling |
 
@@ -562,7 +563,7 @@ The scenario runner's printed table is also a regression check: refactors should
 | Service | Container | Port |
 |---|---|---|
 | `postgres` | `hydropulse_db` | 5433 to 5432 (host port 5433, so it cannot clash with a local PostgreSQL on 5432) |
-| `api` | `hydropulse_api` | 5196 to 8080 |
+| `api` | `hydropulse_api` | 5196 to 8080 (runs as Production, so it needs token validation configured; see Authentication) |
 
 Notes:
 
@@ -600,7 +601,7 @@ Notes:
 7. **Hybrid mix** is optimised in 10% steps of solar share (0-100%), searching the same capacity-ratio grid as the sizing sweep at each step. The search is coarse, assumes both sources share one site's weather, and ignores land, grid-connection and per-source cost differences beyond the capex inputs.
 8. **Storage** is a single tank at the compressor outlet pressure with a placeholder cost and no losses, leakage, boil-off or separate tank compressor. When the tank is full the plant turns down proportionally and ignores the electrolyzer minimum load for that partial turn-down. Each year starts with an empty tank and the weather repeats, so the first hours of every year are conservative. Firm demand is one constant flow, not a delivery schedule. A battery is not modelled.
 9. **Compression** uses an ideal-gas model; real-gas effects above ~350 bar are ignored. Storage and dispensing are not modelled.
-10. **Grid carbon intensity is not modelled.** "No matching" hydrogen is cheaper but not certified green.
+10. **Carbon accounting is simple.** Each scenario reports kg CO2e per kg H2 using one flat grid emission factor (a placeholder, 0.15 kg/kWh, not sourced) and zero emissions for on-site wind and solar. "Accounted" counts matched imports as zero; "physical" counts every imported kWh. Equipment lifecycle, water and transport emissions are ignored, and the EU threshold check is only indicative: it does not test additionality or the other RFNBO conditions.
 11. **Hourly dispatch** in scenarios. Sub-hourly ramping, start-up times and transient effects are not modelled.
 12. **Simulated-time axis is estimated** from the replay speed and the newest clock message. If the API restarts inside the visible window, older points can be mislabelled until they scroll out.
 13. **Currency** conversion is display-only and uses a single spot rate, with no inflation or forward FX.
@@ -614,14 +615,33 @@ Notes:
 - `bin/`, `obj/`, `out/` and the generated `wwwroot/` are git-ignored.
 - The dashboard calls one external API (exchange rates) from the scenario runner at build time, not from the browser.
 - Swagger is enabled only in Development.
-- There is **no authentication yet**. Add it before any deployment beyond localhost.
+- **Authentication.** The API and the SignalR hub require a signed-in caller (a standard JWT bearer token) everywhere except `GET /health`. In Development it is off by default so the local dashboard works unchanged; in any other environment it is on by default, and the API refuses to start unless token validation is configured. `Auth:Required=false` is rejected outside Development. See [Authentication](#authentication) below.
+- **Rate limiting.** 600 requests per minute per client address by default (`RateLimit:PermitsPerMinute`). Requests over the limit get HTTP 429.
+- **Response headers.** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. No Content-Security-Policy yet, because the dashboard uses inline scripts.
+- **Not done yet:** per-user roles on individual endpoints, multi-plant tenancy (any signed-in user can join any plant's hub group), audit logging, token refresh in the dashboard, and an independent security review. Do not call it production-hardened.
+
+### Authentication
+
+Tokens are checked with the standard ASP.NET Core JWT bearer handler. Settings live under `Authentication:Schemes:Bearer`:
+
+- **Production:** set `Authority` to your identity provider (Entra ID, Keycloak, Auth0 and similar) and `ValidAudiences` to this API's audience. Users get tokens from the identity provider.
+- **Local testing** with the .NET tool `dotnet user-jwts`, which writes the settings for you (signing key in user-secrets):
+
+```powershell
+dotnet add src/HydroPulse.Api package Microsoft.AspNetCore.Authentication.JwtBearer --version 9.0.0
+dotnet user-jwts create --project src/HydroPulse.Api --name tester
+dotnet user-secrets set "Auth:Required" "true" --project src/HydroPulse.Api
+dotnet run --project src/HydroPulse.Api
+```
+
+Then, in a second window: `curl.exe -i http://localhost:5196/api/plant` should return 401, and the same request with `-H "Authorization: Bearer <token>"` should return 200 (get the token with `dotnet user-jwts print <id>`). `curl.exe http://localhost:5196/health` returns 200 with no token. In the dashboard's live view, paste the token when asked; it is kept for that browser tab only. Remove the setting with `dotnet user-secrets remove "Auth:Required" --project src/HydroPulse.Api`.
 
 ---
 
 ## Roadmap
 
 - Buyer weather import via a browser upload (the file-based `data/sites.json` import exists).
-- Grid carbon-intensity model and certificate-aware modes.
+- Hourly grid emission factors and certificate-aware modes.
 - Battery storage and a delivery schedule for firm supply (hourly or seasonal offtake profiles).
 - Finish the cited input table ([`docs/SOURCES.md`](docs/SOURCES.md)): stack life, replacement cost, opex and the other placeholders still need sources.
 - Tariff structure with demand charge and time-of-use price.

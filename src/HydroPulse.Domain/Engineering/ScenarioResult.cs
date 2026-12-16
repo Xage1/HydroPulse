@@ -68,6 +68,19 @@ public sealed record SupplySummary(
     double TankFullCurtailedMwh,
     double UnservedHours);
 
+/// <summary>
+/// Carbon accounting for first-year hydrogen, in kg CO2e per kg H2.
+/// Accounted: imports matched to banked renewable surplus (Monthly) or absent (Hourly, OffGrid) count as zero; unmatched
+/// imports (None) count at the grid factor. Physical: every imported kWh at the grid factor, whatever the paperwork says.
+/// </summary>
+public sealed record CarbonSummary(
+    double GridEmissionFactorKgPerKwh,
+    double AccountedKgCo2PerKgH2,
+    double PhysicalKgCo2PerKgH2,
+    double ThresholdKgCo2PerKgH2,
+    bool MeetsThresholdAccounted,
+    bool MeetsThresholdPhysical);
+
 public sealed record ScenarioResult(
     string Name,
     string Site,
@@ -78,4 +91,5 @@ public sealed record ScenarioResult(
     FinancialSummary Finance,
     IReadOnlyList<MonthlySummary> Monthly,
     HourlySeries Hourly,
-    SupplySummary? Supply = null);
+    SupplySummary? Supply = null,
+    CarbonSummary? Carbon = null);

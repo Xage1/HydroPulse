@@ -796,6 +796,9 @@ function renderSummary() {
   chips.replaceChildren(
     chip(y.simultaneousRenewableShare >= 0.999, 'hourly matching (EU rule from 2030)', y.simultaneousRenewableShare),
     chip(y.monthlyMatchedShare >= 0.999, 'monthly matching (EU rule to 2029)', y.monthlyMatchedShare),
+    ...(r.carbon ? [html('div', { class: 'chip ' + (r.carbon.meetsThresholdAccounted ? 'ok' : 'bad') },
+      html('b', { text: r.carbon.meetsThresholdAccounted ? '✓' : '✕', 'aria-hidden': 'true' }),
+      html('span', { text: `${num(r.carbon.accountedKgCo2PerKgH2, 2)} kg CO₂e/kg H₂ accounted (EU limit ${num(r.carbon.thresholdKgCo2PerKgH2, 2)})` + (Math.abs(r.carbon.physicalKgCo2PerKgH2 - r.carbon.accountedKgCo2PerKgH2) > 0.005 ? `; physical grid ${num(r.carbon.physicalKgCo2PerKgH2, 2)}` : '') }))] : []),
     html('div', { class: 'foot', text: MODE_HELP[s.modeKey] }));
   const tile = (l, v, sub) => html('div', { class: 'tile' }, html('div', { class: 'l', text: l }), html('div', { class: 'v', text: v }), html('div', { class: 's', text: sub }));
   const re = [p.pvMwp > 0 ? `${num(p.pvMwp, 1)} MWp solar` : '', p.windMw > 0 ? `${num(p.windMw, 1)} MW wind` : ''].filter(Boolean).join(' + ');
@@ -917,8 +920,22 @@ async function loadSignalR() {
   if (!window.signalR) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js');
 }
 
+// ---------- API access token (only needed when the API requires sign-in) ----------
+function getToken() { try { return sessionStorage.getItem('hp_token') || ''; } catch (e) { return ''; } }
+function setToken(t) { try { t ? sessionStorage.setItem('hp_token', t) : sessionStorage.removeItem('hp_token'); } catch (e) {} }
+async function apiFetch(url) {
+  const go = () => fetch(url, { cache: 'no-store', headers: getToken() ? { Authorization: 'Bearer ' + getToken() } : {} });
+  let res = await go();
+  if (res.status === 401) {
+    const t = window.prompt('This HydroPulse API requires sign-in. Paste an access token (it is kept for this browser tab only):', '');
+    if (t && t.trim()) { setToken(t.trim()); res = await go(); }
+  }
+  if (res.status === 401 || res.status === 403) setToken('');
+  return res;
+}
+
 async function fetchHistory() {
-  const res = await fetch(`api/telemetry?limit=${live.cap}`, { cache: 'no-store' });
+  const res = await apiFetch(`api/telemetry?limit=${live.cap}`);
   if (!res.ok) throw new Error('history request failed (' + res.status + ')');
   addRecs(await res.json());
 }
@@ -927,7 +944,7 @@ async function connectLive() {
   setConn('connecting', 'Connecting');
   try {
     if (!live.plant) {
-      const r = await fetch('api/plant', { cache: 'no-store' });
+      const r = await apiFetch('api/plant');
       if (!r.ok) throw new Error('plant request failed (' + r.status + ')');
       live.plant = await r.json();
       live.cap = Math.min(2000, Math.ceil(3600 / Math.max(1, live.plant.intervalSeconds)) + 60);
@@ -938,7 +955,7 @@ async function connectLive() {
     }
     await loadSignalR();
     await fetchHistory();
-    const conn = new signalR.HubConnectionBuilder().withUrl(live.plant.hub).withAutomaticReconnect([0, 2000, 5000, 10000, 20000]).build();
+    const conn = new signalR.HubConnectionBuilder().withUrl(live.plant.hub, { accessTokenFactory: () => getToken() }).withAutomaticReconnect([0, 2000, 5000, 10000, 20000]).build();
     conn.on('ReceiveTelemetry', rec => { addRecs([rec]); });
     // The clock message follows its sample on the same connection, so it belongs to the newest record.
     conn.on('ReplayClock', r => {

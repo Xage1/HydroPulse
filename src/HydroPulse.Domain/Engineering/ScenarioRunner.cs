@@ -150,6 +150,19 @@ public static class ScenarioRunner
                 UnservedHours: y1.UnservedHours)
             : null;
 
+        double renewableUsedKwh = Math.Max(0.0, consumedKwh - y1.ImportKwh);
+        double onsiteKg = renewableUsedKwh * cfg.Grid.OnsiteRenewableKgCo2PerKwh;
+        double physicalKg = onsiteKg + y1.ImportKwh * cfg.Grid.EmissionFactorKgCo2PerKwh;
+        double accountedKg = onsiteKg + (cfg.Mode == OperatingMode.GridConnected && cfg.Matching == MatchingPolicy.None
+            ? y1.ImportKwh * cfg.Grid.EmissionFactorKgCo2PerKwh : 0.0);
+        double accountedIntensity = SafeDiv(accountedKg, y1.HydrogenKg);
+        double physicalIntensity = SafeDiv(physicalKg, y1.HydrogenKg);
+        var carbon = new CarbonSummary(
+            cfg.Grid.EmissionFactorKgCo2PerKwh, accountedIntensity, physicalIntensity,
+            CarbonThresholds.EuMaxKgCo2PerKgH2,
+            accountedIntensity <= CarbonThresholds.EuMaxKgCo2PerKgH2,
+            physicalIntensity <= CarbonThresholds.EuMaxKgCo2PerKgH2);
+
         return new ScenarioResult(
             Name: cfg.Name,
             Site: weather.Name,
@@ -160,7 +173,8 @@ public static class ScenarioRunner
             Finance: new FinancialSummary(lcoh, breakdown, totalCapex, lifetimeH2Kg / 1000.0, replacements),
             Monthly: monthly,
             Hourly: new HourlySeries(y1.SeriesRenewable!, y1.SeriesConsumed!, y1.SeriesH2!, y1.SeriesImport!),
-            Supply: supply);
+            Supply: supply,
+            Carbon: carbon);
     }
 
     private static YearResult SimulateYear(

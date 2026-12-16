@@ -40,6 +40,8 @@ Every cost and technical input in `ScenarioConfig.cs` started as a placeholder. 
 | Water price | $2/m3 | Local utility tariff at the site. |
 | Hydrogen storage cost | $600/kg of tank capacity | Quote or a cited range for compressed storage at the plant pressure. |
 | Firm demand and reliability target | 30% of rated output, 95% | The offtaker's contract (flow, allowed shortfall, penalties). |
+| Grid emission factor | 0.15 kg CO2e/kWh | Not sourced (placeholder). Use the buyer's national or utility grid factor. IEA notes Kenya's 2023 generation was nearly 90% renewable (geothermal 47%, hydro 21%, wind 16%, solar 4%) but gives no per-kWh figure. |
+| EU emissions threshold | 3.384 kg CO2e/kg H2 | 70% savings against a 94 gCO2e/MJ fossil comparator = 28.2 g/MJ (IEA policy page for the delegated act); times 120 MJ/kg LHV is my arithmetic. |
 | Wheeling charge | $0.02/kWh | Kenyan wheeling or use-of-system tariff, if one applies. |
 | Turbine power curve and losses | Generic, 15% | Turbine-specific curve; site wake and availability losses. |
 | PV efficiency factor and temperature coefficient | 0.86, -0.35%/C | Module datasheet. |
