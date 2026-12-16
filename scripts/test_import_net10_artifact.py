@@ -40,5 +40,30 @@ class ImportSafetyTests(unittest.TestCase):
                 os.chdir(previous)
 
 
+    def test_missing_manifest_does_not_modify_projects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                Path("HydroPulse.sln").touch()
+                projects = []
+                for i in range(6):
+                    project = Path("src") / str(i) / "test.csproj"
+                    project.parent.mkdir(parents=True)
+                    project.write_text("<TargetFramework>net9.0</TargetFramework>")
+                    projects.append(project)
+                original = [p.read_bytes() for p in projects]
+                with zipfile.ZipFile("artifact.zip", "w") as archive:
+                    archive.writestr("unrelated.txt", "not a migration")
+                with patch("sys.argv", ["importer", "artifact.zip", "--apply"]):
+                    with self.assertRaises(KeyError):
+                        migration.main()
+                self.assertEqual(original, [p.read_bytes() for p in projects])
+                self.assertFalse(Path("global.json").exists())
+                self.assertFalse(list(Path("src").rglob("packages.lock.json")))
+            finally:
+                os.chdir(previous)
+
+
 if __name__ == "__main__":
     unittest.main()
