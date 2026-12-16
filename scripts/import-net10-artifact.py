@@ -42,7 +42,7 @@ def main():
             data = archive.read(name)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise SystemExit("Checksum mismatch: " + name)
-            if "net10.0" not in json.loads(data)["dependencies"]:
+            if set(json.loads(data)["dependencies"]) != {"net10.0"}:
                 raise SystemExit("Incorrect lock target: " + name)
             inputs[name] = data
         for project in projects:
