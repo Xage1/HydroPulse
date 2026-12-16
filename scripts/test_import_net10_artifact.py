@@ -138,5 +138,34 @@ class ImportSafetyTests(unittest.TestCase):
                 os.chdir(previous)
 
 
+    def test_wrong_framework_lock_is_rejected_before_writes(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                Path("HydroPulse.sln").touch()
+                locks = []
+                for i in range(6):
+                    project = Path("src") / str(i) / "test.csproj"
+                    project.parent.mkdir(parents=True)
+                    project.write_text("<TargetFramework>net9.0</TargetFramework>")
+                    locks.append(project.with_name("packages.lock.json"))
+                data = b'{"dependencies":{"net9.0":{}}}'
+                digest = hashlib.sha256(data).hexdigest()
+                with zipfile.ZipFile("artifact.zip", "w") as archive:
+                    archive.writestr("net10-locks.sha256", "".join(
+                        f"{digest}  {lock.as_posix()}\n" for lock in locks))
+                    for lock in locks:
+                        archive.writestr(lock.as_posix(), data)
+                with patch("sys.argv", ["importer", "artifact.zip", "--apply"]):
+                    with self.assertRaisesRegex(SystemExit, "Incorrect lock target"):
+                        migration.main()
+                self.assertFalse(Path("global.json").exists())
+                self.assertFalse(any(lock.exists() for lock in locks))
+            finally:
+                os.chdir(previous)
+
+
 if __name__ == "__main__":
     unittest.main()
