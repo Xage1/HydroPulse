@@ -5,6 +5,7 @@ Default is verification only; --apply writes files but does not commit.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import zipfile
@@ -56,7 +57,7 @@ def main():
             inputs[name] = data
         sdk = archive.read("global.json")
         config = json.loads(sdk)["sdk"]
-        if not config["version"].startswith("10.") or config.get("rollForward") != "disable" or config.get("allowPrerelease") is not False:
+        if not re.fullmatch(r"10\.0\.[0-9]+", config["version"]) or config.get("rollForward") != "disable" or config.get("allowPrerelease") is not False:
             raise SystemExit("Unexpected SDK configuration")
         inputs["global.json"] = sdk
     print("Verified six lock checksums and six framework-only project changes.")
