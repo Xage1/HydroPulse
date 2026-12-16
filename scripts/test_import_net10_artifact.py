@@ -88,5 +88,26 @@ class ImportSafetyTests(unittest.TestCase):
                 os.chdir(previous)
 
 
+    def test_unexpected_manifest_paths_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                Path("HydroPulse.sln").touch()
+                for i in range(6):
+                    project = Path("src") / str(i) / "test.csproj"
+                    project.parent.mkdir(parents=True)
+                    project.write_text("<TargetFramework>net9.0</TargetFramework>")
+                with zipfile.ZipFile("artifact.zip", "w") as archive:
+                    archive.writestr("net10-locks.sha256", "abc  ../outside.json\n")
+                with patch("sys.argv", ["importer", "artifact.zip", "--apply"]):
+                    with self.assertRaisesRegex(SystemExit, "Unexpected lock manifest paths"):
+                        migration.main()
+                self.assertFalse(Path("global.json").exists())
+                self.assertFalse(list(Path("src").rglob("packages.lock.json")))
+            finally:
+                os.chdir(previous)
+
+
 if __name__ == "__main__":
     unittest.main()
