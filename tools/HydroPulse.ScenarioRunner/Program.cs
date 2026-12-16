@@ -115,14 +115,15 @@ var pvShares = Enumerable.Range(0, 11).Select(i => i / 10.0).ToArray();
 
 // Firm-supply study: a constant offtake (a fraction of the electrolyzer's rated hydrogen output) that must be delivered
 // with at least the target reliability. Tank sizes are in hours of that offtake; renewable sizes 0.5x to 8x in 0.5 steps.
-const double FirmDemandFractionOfRated = 0.30;
+// The offtake is tried at several fractions of the electrolyzer's rated output. Costs scale linearly with plant size, so a
+// higher fraction is the same as a smaller electrolyzer for that offtake; the cheapest fraction is the right-sized plant.
+var firmDemandFractions = new[] { 0.30, 0.50, 0.70, 0.85, 1.00 };
 const double FirmReliabilityTarget = 0.95;
 var storageHours = new[] { 0.0, 6.0, 12.0, 24.0, 48.0, 72.0, 120.0, 168.0 };
 var firmRatios = Enumerable.Range(1, 16).Select(i => i * 0.5).ToArray();
 double firmCompressionKwhPerKg = CompressionModel.EnergyKwhPerKg(
     new CompressionParameters().InletBar, new CompressionParameters().OutletBar, new CompressionParameters().Stages);
 double ratedKgPerHour = PlantDispatch.Run(new ElectrolyzerModel(electrolyzer), 1e9, 0.0, firmCompressionKwhPerKg).H2KgPerHour;
-double firmDemandKgPerHour = FirmDemandFractionOfRated * ratedKgPerHour;
 
 Console.WriteLine();
 Console.WriteLine($"{"Scenario",-58} {"Ratio",5} {"LCOH $/kg",10} {"El. CF",7} {"RE CF",6} {"H2 t/yr",8} {"Sim.RE",7} {"Mon.RE",7}");
@@ -164,16 +165,25 @@ foreach (var site in sites)
         var result = ScenarioRunner.Run(cfg, site.Weather);
         var sensitivity = ScenarioAnalysis.Sensitivity(cfg, site.Weather);
 
-        var storage = ScenarioAnalysis.SweepStorage(baseCfg, site.Weather, firmDemandKgPerHour, storageHours, firmRatios, FirmReliabilityTarget);
-        var bestStorage = ScenarioAnalysis.BestStorage(storage);
+        var candidates = firmDemandFractions.Select(f =>
+        {
+            double demand = f * ratedKgPerHour;
+            var pts = ScenarioAnalysis.SweepStorage(baseCfg, site.Weather, demand, storageHours, firmRatios, FirmReliabilityTarget);
+            return (Fraction: f, Demand: demand, Points: pts, Best: ScenarioAnalysis.BestStorage(pts));
+        }).ToList();
+        var chosen = candidates.Where(c => c.Best != null).OrderBy(c => c.Best!.LcohUsdPerKg!.Value).FirstOrDefault();
+        if (chosen.Points == null) chosen = candidates[0];
+        var storage = chosen.Points;
+        var bestStorage = chosen.Best;
         var firm = new
         {
-            demandKgPerHour = firmDemandKgPerHour,
-            demandFractionOfRated = FirmDemandFractionOfRated,
+            demandKgPerHour = chosen.Demand,
+            demandFractionOfRated = chosen.Fraction,
             reliabilityTarget = FirmReliabilityTarget,
             storageCapexUsdPerKg = new SupplyParameters().StorageCapexUsdPerKg,
             points = storage,
-            best = bestStorage
+            best = bestStorage,
+            fractions = candidates.Select(c => new { fraction = c.Fraction, bestLcohUsdPerKg = c.Best?.LcohUsdPerKg, tankHours = c.Best?.StorageHours, ratio = c.Best?.BestRatio })
         };
 
         scenarios.Add(new
@@ -199,8 +209,8 @@ foreach (var site in sites)
             $"{y.SimultaneousRenewableShare,7:P0} {y.MonthlyMatchedShare,7:P0}{edge}" +
             (bestPvShare is { } share ? $"  [PV {share:P0} / wind {1 - share:P0}]" : ""));
         Console.WriteLine(bestStorage is { } bs
-            ? $"{"",-58}   firm {firmDemandKgPerHour:F0} kg/h at {FirmReliabilityTarget:P0}: tank {bs.StorageHours:F0} h, size {bs.BestRatio:F1}x, ${bs.LcohUsdPerKg:F2}/kg"
-            : $"{"",-58}   firm {firmDemandKgPerHour:F0} kg/h at {FirmReliabilityTarget:P0}: target not met by any tank up to {storageHours[^1]:F0} h");
+            ? $"{"",-58}   firm at {FirmReliabilityTarget:P0}, electrolyzer sized {1 / chosen.Fraction:F2}x demand: tank {bs.StorageHours:F0} h, size {bs.BestRatio:F1}x, ${bs.LcohUsdPerKg:F2}/kg"
+            : $"{"",-58}   firm at {FirmReliabilityTarget:P0}: target not met by any tank up to {storageHours[^1]:F0} h");
     }
 }
 

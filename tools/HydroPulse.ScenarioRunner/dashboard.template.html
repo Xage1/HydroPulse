@@ -714,7 +714,7 @@ function renderFirm() {
   const s = cur(), c = cards.firm, f = s.firm;
   c.el.style.display = f ? '' : 'none';
   if (!f) return;
-  c.sub.textContent = `A constant ${num(f.demandKgPerHour, 0)} kg/h must be delivered (${pct(f.demandFractionOfRated)} of the electrolyzer's rated output) ` +
+  c.sub.textContent = `A constant ${num(f.demandKgPerHour, 0)} kg/h must be delivered (the electrolyzer is sized at ${num(1 / f.demandFractionOfRated, 2)}x that flow, the cheapest of the sizes tried) ` +
     `with at least ${pct(f.reliabilityTarget)} reliability. Each point is the cheapest renewable size that meets this for that tank size.`;
   legend(c.lg, [{ name: 'LCOH per kg delivered', color: C.re, kind: 'line' }]);
   const pts = f.points, ok = pts.filter(p => p.lcohUsdPerKg != null), maxH = Math.max(...pts.map(p => p.storageHours));
