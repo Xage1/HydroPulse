@@ -50,6 +50,21 @@ public class ScenarioRunnerTests
         Assert.InRange(y.StandbyHours, 1, 8759);
     }
 
+    [Theory]
+    [InlineData(OperatingMode.OffGrid, MatchingPolicy.Hourly)]
+    [InlineData(OperatingMode.GridConnected, MatchingPolicy.Hourly)]
+    [InlineData(OperatingMode.GridConnected, MatchingPolicy.Monthly)]
+    [InlineData(OperatingMode.GridConnected, MatchingPolicy.None)]
+    public void AnnualEnergyBalance_IncludesAllGridFlows(OperatingMode mode, MatchingPolicy matching)
+    {
+        var y = ScenarioRunner.Run(TestWeather.WindPlant(mode, matching), Weather).Year1;
+        double input = y.RenewableGenerationMwh + y.GridImportMwh;
+        double output = y.ElectrolyzerEnergyMwh + y.CompressionEnergyMwh
+                        + y.GridExportMwh + y.CurtailedMwh;
+        Assert.True(input > 0);
+        Assert.InRange(Math.Abs(input - output), 0.0, 1e-6 * input);
+    }
+
     [Fact]
     public void OffGrid_SpecificConsumption_IncludesCompression()
     {
