@@ -56,7 +56,10 @@ def main():
                 raise SystemExit("Unexpected project change: " + name)
             inputs[name] = data
         sdk = archive.read("global.json")
-        config = json.loads(sdk)["sdk"]
+        document = json.loads(sdk)
+        if set(document) != {"sdk"} or set(document["sdk"]) != {"version", "rollForward", "allowPrerelease"}:
+            raise SystemExit("Unexpected SDK configuration keys")
+        config = document["sdk"]
         if not re.fullmatch(r"10\.0\.[0-9]+", config["version"]) or config.get("rollForward") != "disable" or config.get("allowPrerelease") is not False:
             raise SystemExit("Unexpected SDK configuration")
         inputs["global.json"] = sdk
